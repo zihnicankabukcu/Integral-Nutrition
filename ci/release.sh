@@ -2,6 +2,12 @@
 set -euo pipefail
 umask 077
 [[ "${GITHUB_REPOSITORY}" == "zihnicankabukcu/Integral-Nutrition" && "${GITHUB_REF}" == refs/heads/main ]]
+# Never release a stale commit while a newer revision is waiting for a runner.
+head_sha=$(git ls-remote "https://github.com/$GITHUB_REPOSITORY.git" refs/heads/main | cut -f1)
+if [[ "$head_sha" != "$GITHUB_SHA" ]]; then
+    echo "::error::A newer commit is available. Upload skipped."
+    exit 1
+fi
 if [[ -z "${ASC_ISSUER_ID:-}" || -z "${ASC_KEY_ID:-}" || -z "${ASC_PRIVATE_KEY:-}" ]]; then
     echo "::error::App Store Connect signing credentials are not configured for Integral Nutrition. Provide ASC_ISSUER_ID, ASC_KEY_ID and ASC_PRIVATE_KEY as protected Actions secrets."
     exit 1
