@@ -20,6 +20,7 @@ struct DashboardView: View {
     @State private var day = Date.now
     @State private var sheet: EntrySheet?
     @State private var removal: DiaryEntry?
+    @State private var showingAPI = false
     @State private var importing = false
     @State private var copyStatus: String?
 
@@ -65,6 +66,9 @@ struct DashboardView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
+                        Button { showingAPI = true } label: {
+                            Label("Yapay zekâ API", systemImage: "key")
+                        }
                         Button { copyForNumbers() } label: {
                             Label("Numbers için kopyala", systemImage: "doc.on.doc")
                         }
@@ -89,6 +93,7 @@ struct DashboardView: View {
                 EntryComposer(date: entry.date, entry: entry) { day = $0 }
             }
         }
+        .sheet(isPresented: $showingAPI) { APISettings() }
         .fileImporter(isPresented: $importing, allowedContentTypes: catalogTypes) { result in
             switch result {
             case .success(let url): store.importCatalog(from: url)

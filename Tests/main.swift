@@ -74,3 +74,25 @@ for path in CommandLine.arguments.dropFirst() {
     precondition(mapped["G01853"]?.status.contains("KAPSÜL") == true)
     print("Embedded catalog checked: \(embedded.count) records")
 }
+
+precondition(Set(AIProvider.allCases.map(\.id)).count == 6)
+for provider in AIProvider.allCases {
+    let key = "offline-test-only"
+    let list = try provider.request(key: key)
+    precondition(list.url?.scheme == "https" && list.url?.host == provider.id && list.url?.lastPathComponent == "models")
+    precondition(list.httpBody == nil && list.url?.query == nil)
+    let q = try provider.request(key: key, question: ("example", "Merhaba"))
+    let claude = provider == .claude
+    precondition(q.httpMethod == "POST" && q.url?.path.hasSuffix(claude ? "/messages" : "/chat/completions") == true)
+    precondition(q.value(forHTTPHeaderField: claude ? "x-api-key" : "Authorization") == (claude ? key : "Bearer " + key))
+    let body = try JSONSerialization.jsonObject(with: q.httpBody!) as! [String:Any]
+    precondition(body.count == (claude ? 3 : 2) && body["model"] as? String == "example")
+    precondition(body["messages"] as? [[String:String]] == [["role":"user","content":"Merhaba"]])
+    let parsed = try provider.parse(Data(#"{"data":[{"id":"b"},{"id":"a"},{"id":"b"}]}"#.utf8), listing: true)
+    precondition(parsed == ["a","b"])
+    let answer = try provider.parse(Data((claude ? #"{"content":[{"text":"ok"}]}"# : #"{"choices":[{"message":{"content":"ok"}}]}"#).utf8), listing:false)
+    precondition(answer == ["ok"])
+    precondition((try? provider.request(key:"invalid\nkey")) == nil)
+    precondition((try? provider.parse(Data(), listing:false)) == nil)
+}
+print("PASS: six provider request and response formats, offline")
