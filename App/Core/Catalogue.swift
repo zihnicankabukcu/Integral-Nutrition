@@ -19,19 +19,27 @@ enum Catalogue {
 
     static func read(_ url: URL) throws -> [Food] {
         guard url.isFileURL else { throw Problem("Yerel bir veri bankası dosyası seçin.") }
-        let info = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+        var current = url
+        current.removeAllCachedResourceValues()
+        let info = try current.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
         guard info.isRegularFile == true, let size = info.fileSize, size > 0, size <= maxBytes else {
             throw Problem("Veri bankası boş veya 16 MB sınırından büyük.")
         }
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
-        let prefix = try handle.read(upToCount: 16) ?? Data()
-        if prefix == Data("SQLite format 3\0".utf8) {
-            return try readDatabase(url)
+        // Darwin may return a short read even when more bytes are available.
+        var data = Data()
+        data.reserveCapacity(min(size, 64 * 1024))
+        while data.count < maxBytes + 1 {
+            let limit = min(64 * 1024, maxBytes + 1 - data.count)
+            guard let chunk = try handle.read(upToCount: limit), !chunk.isEmpty else { break }
+            data.append(chunk)
+            if data.count >= 16 && data.starts(with: "SQLite format 3\0".utf8) {
+                return try readDatabase(url)
+            }
         }
-        try handle.seek(toOffset: 0)
-        let data = try handle.read(upToCount: maxBytes + 1) ?? Data()
-        guard data.count == size, !data.contains(0), var text = String(data: data, encoding: .utf8) else {
+        guard data.count == size else { throw Problem("Dosya boyutu okuma sırasında değişti. Lütfen tekrar deneyin.") }
+        guard !data.contains(0), var text = String(data: data, encoding: .utf8) else {
             throw Problem("UTF-8 metin (TXT, TSV, CSV) veya SQLite dosyası seçin.")
         }
         if text.first == "\u{feff}" { text.removeFirst() }
