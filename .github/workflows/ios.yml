@@ -1,0 +1,26 @@
+name: Integral iOS
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: integral-ios-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check toolchain and internal-only export support
+        run: |
+          xcodebuild -version
+          xcodebuild -help > "$RUNNER_TEMP/options.txt" 2>&1
+          grep -i -A2 'testFlightInternalTestingOnly' "$RUNNER_TEMP/options.txt"
+          xcrun --sdk iphoneos --show-sdk-version
