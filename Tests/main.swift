@@ -1,0 +1,67 @@
+import Foundation
+import SQLite3
+
+let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
+defer { try? FileManager.default.removeItem(at: temp) }
+let csv = temp.appendingPathComponent("katalog.txt")
+let fixture = "\u{feff}KOD;BESİN ADI;KATEGORİ;KALORİ (kcal);PROTEİN (g);KARBONHİDRAT;YAĞ;LİF;Not\r\nG00001;\"Test; elmalı\";Yiyecek;208,7;2;30;8;;\r\nG00002;Test;1 KAPSÜL BAZINDA;3;0;0;0;0;x"
+try fixture.write(to: csv, atomically: true, encoding: .utf8)
+let foods = try Catalogue.read(csv)
+precondition(foods.count == 2)
+precondition(foods[0].name == "Test; elmalı" && foods[0].missing == ["fiber"] && foods[0].extra["Not"] == "")
+precondition(foods[0].nutrition(for: 50).kcal == 104.35)
+precondition(foods[1].unit == .piece && foods[1].nutrition(for: 2).kcal == 6)
+precondition(Food.normalize("YAĞSIZ ÇİĞ Şişli") == "yagsiz cig sisli")
+for bad in [fixture.replacingOccurrences(of: "G00002", with: "G00001"),
+            fixture.replacingOccurrences(of: "208,7", with: "-4"), "id,name,kcal\nG02001,incomplete"] {
+    try bad.write(to: csv, atomically: true, encoding: .utf8)
+    precondition((try? Catalogue.read(csv)) == nil)
+}
+let src = temp.appendingPathComponent("base.sqlite")
+var handle: OpaquePointer?
+precondition(sqlite3_open(src.path, &handle) == SQLITE_OK)
+precondition(sqlite3_exec(handle, "CREATE TABLE foods (id TEXT, name TEXT, unit TEXT, kcal REAL, protein_g REAL); INSERT INTO foods VALUES ('G02001','Test','ml',10,NULL);", nil, nil, nil) == SQLITE_OK)
+sqlite3_close(handle)
+let drink = try Catalogue.read(src)[0]
+precondition(drink.unit == .milliliter && drink.missing.contains("protein"))
+precondition(drink.nutrition(for: 250).kcal == 25)
+var cal = Calendar(identifier: .gregorian)
+cal.timeZone = TimeZone(secondsFromGMT: 0)!
+let epoch = Date(timeIntervalSince1970: 0)
+var item = DiaryEntry(date: epoch, food: drink, amount: 12.5)
+var manual = item
+manual.food.id = UUID().uuidString
+precondition(NumbersExport.text([manual, item], calendar: cal) == "01.01.1970 00:00\tG02001\t12,50")
+let url = temp.appendingPathComponent("diary.sqlite")
+do {
+    let db = try JournalDatabase(at: url)
+    try db.upsert(item)
+    item.amount = 173.38
+    try db.upsert(item)
+    manual.amount = -1
+    precondition((try? db.upsert(manual)) == nil)
+    try db.replaceCatalog(foods)
+}
+let db = try JournalDatabase(at: url)
+let saved = try db.entries()
+let imported = try db.catalog()
+precondition(saved == [item] && imported == foods)
+try db.remove(item.id)
+let remaining = try db.entries()
+precondition(remaining.isEmpty)
+let schema = ["ID", "BESİN ADI", "KATEGORİ", "ENERJİ (kcal)", "PROTEİN (g)", "KARBONHİDRAT", "YAĞ", "LİF"] + (1...34).map { "Other\($0)" }
+var text = schema.joined(separator: "\t") + "\n"
+for id in 1...2300 {
+    let fields = [String(format: "G%05d", id), "Synthetic", "100 g", "1", "2", "3", "4", "5"] + Array(repeating: "", count: 34)
+    text += fields.joined(separator: "\t") + "\n"
+}
+try text.write(to: csv, atomically: true, encoding: .utf8)
+let generated = try Catalogue.read(csv)
+precondition(generated.count == 2300 && generated.last?.id == "G02300" && generated.allSatisfy { $0.extra.count == 42 })
+print("PASS: local diary, corrections, export, Turkish headers, units, invalid data, SQLite and synthetic 2300 x 42 import")
+for path in CommandLine.arguments.dropFirst() {
+    let embedded = try Catalogue.read(URL(fileURLWithPath: path))
+    precondition(!embedded.isEmpty)
+    print("Embedded catalog checked: \(embedded.count) records")
+}

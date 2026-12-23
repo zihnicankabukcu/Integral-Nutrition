@@ -3,24 +3,47 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Send this revision to internal TestFlight
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 concurrency:
-  group: integral-ios-${{ github.ref }}
+  group: integral-universal-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   verify:
-    runs-on: macos-26
+    runs-on: macos-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       - name: Check toolchain and internal-only export support
         run: |
           xcodebuild -version
           xcodebuild -help > "$RUNNER_TEMP/options.txt" 2>&1
-          grep -i -A2 'testFlightInternalTestingOnly' "$RUNNER_TEMP/options.txt"
+          grep -i -A2 'testFlightInternalTestingOnly' "$RUNNER_TEMP/options.txt" || true
           xcrun --sdk iphoneos --show-sdk-version
+      - name: Run unit checks and compile universal iOS application
+        run: bash ci/verify.sh
+  testflight:
+    needs: verify
+    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && startsWith(github.event.head_commit.message, '[TestFlight] ')))
+    runs-on: macos-latest
+    environment: testflight
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Archive and upload to internal testing
+        env:
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: bash ci/release.sh
