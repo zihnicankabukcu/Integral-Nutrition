@@ -147,6 +147,14 @@ xcodebuild -quiet -project IntegralNutrition.xcodeproj -scheme IntegralNutrition
     PROVISIONING_PROFILE_SPECIFIER="$profile_id" archive
 app="$archive/Products/Applications/IntegralNutrition.app"
 codesign --verify --strict "$app"
+codesign -d --entitlements - "$app" > "$dir/signed.plist"
+python3 - "$dir/signed.plist" <<'END'
+import plistlib,sys
+signed = plistlib.load(open(sys.argv[1],'rb'))
+for key,value in plistlib.load(open('Config/Integral.entitlements','rb')).items():
+    assert signed.get(key) == value, key
+print("PASS: Integral signed iCloud Drive permissions")
+END
 [[ "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" == "$bundle" ]] || fail "Archived app identifier mismatch."
 [[ "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" == "$number" ]] || fail "Unexpected build number."
 security cms -D -i "$app/embedded.mobileprovision" -o "$dir/embedded.plist"

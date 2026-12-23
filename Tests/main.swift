@@ -202,3 +202,25 @@ do {
     try leftDB.upsert(item)
     fatalError("A stale open editor restored a deleted row")
 } catch JournalFailure.write { }
+
+// Upgrade a database with the pre-Drive schema and no tracking metadata.
+let priorURL = temp.appendingPathComponent("legacy.sqlite")
+var legacy: OpaquePointer?
+precondition(sqlite3_open(priorURL.path, &legacy) == SQLITE_OK)
+func hexData<T: Encodable>(_ value: T) throws -> String {
+    try JSONEncoder().encode(value).map { String(format: "%02x", $0) }.joined()
+}
+let legacySQL = """
+CREATE TABLE journal (id TEXT PRIMARY KEY, entry BLOB NOT NULL);
+CREATE TABLE portion_examples (id TEXT PRIMARY KEY, payload BLOB NOT NULL);
+CREATE TABLE catalog (id INTEGER PRIMARY KEY, payload BLOB NOT NULL);
+INSERT INTO journal VALUES('\(item.id.uuidString)',X'\(try hexData(item))');
+INSERT INTO portion_examples VALUES('\(example.id.uuidString)',X'\(try hexData(example))');
+INSERT INTO catalog VALUES(1,X'\(try hexData(foods))');
+"""
+precondition(sqlite3_exec(legacy, legacySQL, nil, nil, nil) == SQLITE_OK)
+sqlite3_close(legacy)
+let migrated = try JournalDatabase(at: priorURL).replica().validated()
+let reopened = try JournalDatabase(at: priorURL).replica()
+precondition(migrated == reopened && migrated.values.count == 3)
+print("PASS: legacy diary, calibration and catalog migration, stale editor rejection")

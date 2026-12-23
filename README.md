@@ -1,6 +1,12 @@
 # Integral: Nutrition
 
-iPhone ve iPad için Türkçe beslenme günlüğü. iOS 17 ve üzeri. Günlük ve içe aktarılan besinler cihazın uygulama dizininde saklanır. Cihazlar arası otomatik eşitleme yoktur.
+iPhone ve iPad için Türkçe beslenme günlüğü. iOS 17 ve üzeri. Aynı Apple hesabında iCloud Drive açıkken günlük, kalibrasyon örnekleri ve özel besin listesi **Dosyalar → iCloud Drive → Integral Nutrition** klasöründe eşitlenir. Mevcut kayıtlar ilk açılışta otomatik aktarılır. Cihazda çevrimdışı kullanım için SQLite kopyası tutulur.
+
+## Eşitleme
+
+Günlük ekranındaki **… → iCloud Drive** menüsünde durum ve **Şimdi eşitle** bulunur. Uygulama açıldığında, değişikliklerden sonra ve ön planda 45 saniyede bir eşitleme dener. Aktarım süresini iCloud Drive belirler. Hesap değişirse önceki hesaba dönene kadar eşitleme durur.
+
+Her kurulum ayrı bir JSON dosyası tutar. Aynı kimlikteki kaydın en yeni düzenlemesi geçerlidir. Silme önceliklidir. Bir öğünü iki cihazda elle ayrı ayrı kaydetmek iki kayıt oluşturur. Dosyaların içeriği kişiseldir. Dosyaları paylaşmayın veya elle düzenlemeyin. Kayıtları uygulamadan silin. API anahtarları, fotoğraflar ve sohbetler bu klasöre yazılmaz.
 
 ## Katalog
 

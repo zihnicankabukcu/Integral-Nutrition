@@ -26,13 +26,29 @@ enum CloudDrive {
         }
     }
 
-    static func exchange(_ local: Replica, device: UUID) throws -> (Replica, String) {
+    // Keep the writer identity local so restoring a backup cannot clone it.
+    private static func writerID() throws -> UUID {
+        let folder = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        var url = folder.appendingPathComponent("DriveWriter")
+        if FileManager.default.fileExists(atPath: url.path) {
+            return try JSONDecoder().decode(UUID.self, from: Data(contentsOf: url))
+        }
+        let id = UUID()
+        try JSONEncoder().encode(id).write(to: url, options: .atomic)
+        var flags = URLResourceValues()
+        flags.isExcludedFromBackup = true
+        try url.setResourceValues(flags)
+        return id
+    }
+
+    static func exchange(_ local: Replica) throws -> (Replica, String) {
         let fm = FileManager.default
         try checkAccount()
         guard let root = fm.url(forUbiquityContainerIdentifier: identifier) else { throw Issue.offline }
         let directory = root.appendingPathComponent("Documents", isDirectory: true)
         try checkAccount()
         try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        let device = try writerID()
         let own = directory.appendingPathComponent("Integral-\(device.uuidString).json")
         var merged = local
         var waiting = false

@@ -1,6 +1,5 @@
 import Foundation
 import Combine
-import UIKit
 
 @MainActor
 final class DiaryStore: ObservableObject {
@@ -19,7 +18,7 @@ final class DiaryStore: ObservableObject {
     private var pending = false
 
     func syncDrive() {
-        guard let database, let device = UIDevice.current.identifierForVendor else {
+        guard let database else {
             driveStatus = "Eşitleme henüz başlatılamadı."
             return
         }
@@ -33,7 +32,7 @@ final class DiaryStore: ObservableObject {
             do {
                 let local = try database.replica()
                 let (incoming, message) = try await Task.detached(priority: .utility) {
-                    try CloudDrive.exchange(local, device: device)
+                    try CloudDrive.exchange(local)
                 }.value
                 try CloudDrive.checkAccount()
                 if incoming != local {

@@ -154,7 +154,7 @@ struct MealAssistant: View {
             Button(history.isEmpty ? "Asistana sor" : "Düzelt veya devam et") { ask() }
                 .disabled(photoBusy || (photo == nil && prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
         } header: { Text("Soru ve düzeltme") } footer: {
-            Text("Gönderdiğinde seçili sağlayıcı sorunu, ekli fotoğrafı, seçili besinin bilgilerini ve son 6 soru-cevap çiftini alır. Günlük ve tartı geçmişi cihazda kalır. Görsel için uyumlu model gerekir. API kullanımı ücretli olabilir.")
+            Text("Gönderdiğinde seçili sağlayıcı sorunu, ekli fotoğrafı, seçili besinin bilgilerini ve son 6 soru-cevap çiftini alır. Günlük ve tartı geçmişin yapay zekâya gönderilmez. Görsel için uyumlu model gerekir. API kullanımı ücretli olabilir.")
         }.disabled(running)
     }
 
