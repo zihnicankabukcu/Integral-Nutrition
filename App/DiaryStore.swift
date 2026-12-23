@@ -30,7 +30,7 @@ final class DiaryStore: ObservableObject {
     }
 
     private func setCatalog(_ items: [Food]) {
-        index = items.map { (Food.normalize($0.id + " " + $0.name), $0) }
+        index = items.map { (Food.normalize($0.id + " " + $0.name + " " + $0.status), $0) }
         foods = items
     }
     func entries(on day: Date) -> [DiaryEntry] {

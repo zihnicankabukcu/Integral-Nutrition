@@ -62,6 +62,15 @@ precondition(generated.count == 2300 && generated.last?.id == "G02300" && genera
 print("PASS: local diary, corrections, export, Turkish headers, units, invalid data, SQLite and synthetic 2300 x 42 import")
 for path in CommandLine.arguments.dropFirst() {
     let embedded = try Catalogue.read(URL(fileURLWithPath: path))
-    precondition(!embedded.isEmpty)
+    precondition(embedded.count == 2300 && embedded.allSatisfy { $0.extra.count == 42 })
+    let mapped = Dictionary(uniqueKeysWithValues: embedded.map { ($0.id, $0) })
+    precondition((1...2300).allSatisfy { mapped[String(format: "G%05d", $0)] != nil })
+    precondition(embedded.reduce(0) { $0 + $1.extra.values.filter { $0.isEmpty }.count } == 9888)
+    precondition(mapped["G00099"]?.nutrients.protein == 30.94)
+    precondition(mapped["G00099"]?.nutrition(for: 50).kcal == 79)
+    precondition(mapped["G02001"]?.name == "SU")
+    precondition(mapped["G01852"]?.unit == .piece && mapped["G01853"]?.unit == .piece)
+    precondition(mapped["G01852"]?.missing.contains("kcal") == true)
+    precondition(mapped["G01853"]?.status.contains("KAPSÜL") == true)
     print("Embedded catalog checked: \(embedded.count) records")
 }

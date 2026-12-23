@@ -38,6 +38,7 @@ struct Food: Codable, Hashable, Identifiable {
     var nutrients: Nutrients
     var extra: [String: String] = [:]
     var missing: Set<String> = []
+    var status: String { extra["DURUM"] ?? extra["Durum"] ?? extra["durum"] ?? "" }
     func nutrition(for amount: Double) -> Nutrients { nutrients.scaled(by: amount / unit.basis) }
 
     static func normalize(_ text: String) -> String {

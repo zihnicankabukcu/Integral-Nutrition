@@ -60,10 +60,11 @@ enum Catalogue {
              "foodcode", "besinkodu", "besinkod", "gidakodu", "gidakod", "yemekkodu", "urunkodu",
              "gidano", "besinid", "gidaid", "yemekid", "gnumarasi", "gkodugxxxxx":
             return "id"
-        case "ad", "adi", "isim", "ismi", "name", "nametr", "food", "foodname", "foodnametr",
+        case "yemekadiveriler", "ad", "adi", "isim", "ismi", "name", "nametr", "food", "foodname", "foodnametr",
              "besin", "besinadi", "besinismi", "gida", "gidaadi", "gidaismi", "yemek", "yemekadi",
              "yemekismi", "urun", "urunadi", "urunismi", "gidaismiaciklama", "besinadiaciklama":
             return "name"
+        case "durum": return "status"
         case "kategori", "kategoriadi", "category", "categoryname", "tur", "type", "grup",
              "grubu", "besingrubu", "gidagrubu", "besinkategorisi", "foodgroup", "foodcategory":
             return "category"
@@ -180,6 +181,9 @@ enum Catalogue {
                     throw Problem("\(code) için birimi kontrol edin. Gram, ml, adet veya kapsül olmalı.")
                 }
                 unit = parsed
+            } else if Catalogue.words(field("status")).contains("bazinda"),
+                      let override = Catalogue.basis(field("status")) {
+                unit = override
             } else if let basisUnit = Catalogue.basis(category) {
                 unit = basisUnit
             } else if Catalogue.words(name).contains("bazinda"), let basisUnit = Catalogue.basis(name) {

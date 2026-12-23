@@ -20,6 +20,15 @@ enum JournalStyle {
         value.formatted(.number.locale(locale).precision(.fractionLength(0...digits)).grouping(.never))
     }
 
+    static func metric(_ value: Double, digits: Int = 2, missing: Bool) -> String {
+        guard !missing, value.isFinite else { return "—" }
+        let text = number(value, digits: digits)
+        if value != 0, text == "0" {
+            return value.formatted(.number.locale(locale).precision(.significantDigits(1...4)).grouping(.never))
+        }
+        return text
+    }
+
     static func clock(_ date: Date) -> String {
         let c = calendar.dateComponents([.hour, .minute], from: date)
         return String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
@@ -126,6 +135,7 @@ struct DayNavigator: View {
 
 struct DailyTotalCard: View {
     let nutrients: Nutrients
+    let missing: Set<String>
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -135,7 +145,7 @@ struct DailyTotalCard: View {
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(Color(red: 0.66, green: 0.93, blue: 0.86))
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(JournalStyle.number(nutrients.kcal, digits: 1))
+                    Text(JournalStyle.metric(nutrients.kcal, digits: 1, missing: missing.contains("kcal")))
                         .font(.system(size: 42, weight: .semibold, design: .rounded))
                         .minimumScaleFactor(0.55)
                         .lineLimit(1)
@@ -148,10 +158,10 @@ struct DailyTotalCard: View {
             Rectangle().fill(.white.opacity(0.2)).frame(height: 1)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .leading),
                                      count: typeSize.isAccessibilitySize ? 1 : 2), alignment: .leading, spacing: 14) {
-                macro("Protein", nutrients.protein, Color(red: 0.46, green: 0.96, blue: 0.81))
-                macro("Karbonhidrat", nutrients.carbs, Color(red: 1, green: 0.79, blue: 0.47))
-                macro("Yağ", nutrients.fat, Color(red: 0.98, green: 0.64, blue: 0.57))
-                macro("Lif", nutrients.fiber, Color(red: 0.68, green: 0.81, blue: 1))
+                macro("Protein", "protein", nutrients.protein, Color(red: 0.46, green: 0.96, blue: 0.81))
+                macro("Karbonhidrat", "carbs", nutrients.carbs, Color(red: 1, green: 0.79, blue: 0.47))
+                macro("Yağ", "fat", nutrients.fat, Color(red: 0.98, green: 0.64, blue: 0.57))
+                macro("Lif", "fiber", nutrients.fiber, Color(red: 0.68, green: 0.81, blue: 1))
             }
         }
         .padding(20)
@@ -165,13 +175,13 @@ struct DailyTotalCard: View {
         }
     }
 
-    private func macro(_ name: String, _ grams: Double, _ color: Color) -> some View {
+    private func macro(_ name: String, _ key: String, _ grams: Double, _ color: Color) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 5) {
                 Circle().fill(color).frame(width: 7, height: 7)
                 Text(name).font(.caption).foregroundStyle(.white.opacity(0.88))
             }
-            Text("\(JournalStyle.number(grams)) g")
+            Text("\(JournalStyle.metric(grams, missing: missing.contains(key))) g")
                 .monospacedDigit()
                 .font(.headline)
                 .lineLimit(1)

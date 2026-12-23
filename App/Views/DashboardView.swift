@@ -29,6 +29,11 @@ struct DashboardView: View {
         ["sqlite", "sqlite3", "db"].compactMap { UTType(filenameExtension: $0) }
     }
     private var entries: [DiaryEntry] { store.entries(on: day).sorted { $0.date > $1.date } }
+    private var missingAllDay: Set<String> {
+        let items = entries
+        guard let first = items.first else { return [] }
+        return items.dropFirst().reduce(first.food.missing) { $0.intersection($1.food.missing) }
+    }
     private var groups: [MealTime] {
         let grouped = Dictionary(grouping: entries, by: { JournalStyle.clock($0.date) })
         return grouped.keys.sorted(by: >).map { MealTime(id: $0, items: grouped[$0] ?? []) }
@@ -105,7 +110,7 @@ struct DashboardView: View {
     private var overview: some View {
         VStack(spacing: 16) {
             DayNavigator(selection: $day, loggedDays: Set(store.entries.map { calendar.startOfDay(for: $0.date) }))
-            DailyTotalCard(nutrients: store.totals(on: day))
+            DailyTotalCard(nutrients: store.totals(on: day), missing: missingAllDay)
             if entries.contains(where: { !$0.food.missing.isEmpty }) {
                 Label("Bazı besin değerleri eksik. Toplamlar yalnızca bilinen değerleri içerir.", systemImage: "info.circle")
                     .font(.footnote).foregroundStyle(.secondary)
@@ -153,7 +158,7 @@ struct DashboardView: View {
                             Label(meal.id, systemImage: "clock")
                             Spacer()
                             if meal.items.count > 1 {
-                                Text("\(JournalStyle.number(meal.kcal, digits: 1)) kcal")
+                                Text("\(meal.kcalText) kcal")
                             }
                         }
                         .textCase(nil)
@@ -200,7 +205,10 @@ struct DashboardView: View {
 private struct MealTime: Identifiable {
     let id: String
     let items: [DiaryEntry]
-    var kcal: Double { items.reduce(0.0) { $0 + $1.nutrients.kcal } }
+    var kcalText: String {
+        let total = items.reduce(0.0) { $0 + $1.nutrients.kcal }
+        return JournalStyle.metric(total, digits: 1, missing: items.allSatisfy { $0.food.missing.contains("kcal") })
+    }
 }
 
 private struct EntryLine: View {
@@ -225,6 +233,9 @@ private struct EntryLine: View {
     private var description: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(entry.food.name).font(.body.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+            if !entry.food.status.isEmpty {
+                Text(entry.food.status).font(.caption).foregroundStyle(.secondary)
+            }
             Text("\(JournalStyle.number(entry.amount)) \(entry.food.unit.symbol)" +
                     (entry.food.id.hasPrefix("G") ? "  ·  \(entry.food.id)" : ""))
                 .font(.subheadline.monospacedDigit())
@@ -233,7 +244,7 @@ private struct EntryLine: View {
     }
 
     private var energy: some View {
-        Text("\(JournalStyle.number(entry.nutrients.kcal, digits: 1)) kcal")
+        Text("\(JournalStyle.metric(entry.nutrients.kcal, digits: 1, missing: entry.food.missing.contains("kcal"))) kcal")
             .font(.subheadline.weight(.semibold).monospacedDigit())
             .foregroundStyle(JournalStyle.accent)
     }

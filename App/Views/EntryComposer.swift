@@ -57,6 +57,9 @@ struct EntryComposer: View {
             Section {
                 if let food = current.catalog {
                     Text(food.name).font(.headline)
+                    if !food.status.isEmpty {
+                        Text(food.status).font(.subheadline).foregroundStyle(.secondary)
+                    }
                     Text(food.id).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                     if !food.missing.isEmpty {
                         Label("Bu besinin bazı değerleri eksik. Hesaplama yalnızca bilinen değerleri içerir.", systemImage: "info.circle")
@@ -74,7 +77,10 @@ struct EntryComposer: View {
                 Text("Tüketim")
             }
             if let entry = preparedEntry {
-                PortionSummary(nutrients: entry.nutrients)
+                PortionSummary(entry: entry)
+                if current.catalog != nil && !entry.food.extra.isEmpty {
+                    SourceDetails(entry: entry)
+                }
             } else {
                 Section {
                     Text(current.catalog == nil
@@ -167,8 +173,11 @@ private struct FoodSelection: View {
         Button { choose(food) } label: {
             VStack(alignment: .leading, spacing: 5) {
                 Text(food.name).foregroundStyle(.primary).font(.body.weight(.medium))
+                if !food.status.isEmpty {
+                    Text(food.status).font(.caption).foregroundStyle(.secondary)
+                }
                 Text((food.id.hasPrefix("G") ? food.id : "Elle girildi") + "  ·  " +
-                     JournalStyle.number(food.nutrients.kcal, digits: 1) + " kcal / " +
+                     JournalStyle.metric(food.nutrients.kcal, digits: 1, missing: food.missing.contains("kcal")) + " kcal / " +
                      JournalStyle.number(food.unit.basis) + " " + food.unit.symbol)
                     .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             }
@@ -261,17 +270,63 @@ private struct DecimalLine: View {
 }
 
 private struct PortionSummary: View {
-    let nutrients: Nutrients
+    let entry: DiaryEntry
+
+    private func amount(_ value: Double, _ key: String) -> String {
+        if entry.food.missing.contains(key) { return "—" }
+        return JournalStyle.metric(value, missing: false) + (key == "kcal" ? " kcal" : " g")
+    }
 
     var body: some View {
+        let n = entry.nutrients
         Section("Bu miktarda") {
-            LabeledContent("Enerji", value: "\(JournalStyle.number(nutrients.kcal)) kcal")
-                .font(.headline)
-            LabeledContent("Protein", value: "\(JournalStyle.number(nutrients.protein)) g")
-            LabeledContent("Karbonhidrat", value: "\(JournalStyle.number(nutrients.carbs)) g")
-            LabeledContent("Yağ", value: "\(JournalStyle.number(nutrients.fat)) g")
-            LabeledContent("Lif", value: "\(JournalStyle.number(nutrients.fiber)) g")
+            LabeledContent("Enerji", value: amount(n.kcal, "kcal")).font(.headline)
+            LabeledContent("Protein", value: amount(n.protein, "protein"))
+            LabeledContent("Karbonhidrat", value: amount(n.carbs, "carbs"))
+            LabeledContent("Yağ", value: amount(n.fat, "fat"))
+            LabeledContent("Lif", value: amount(n.fiber, "fiber"))
         }
         .monospacedDigit()
+    }
+}
+
+private struct SourceDetails: View {
+    let entry: DiaryEntry
+    @State private var expanded = false
+    private let metadata = ["ID", "DURUM", "YEMEK ADI / VERİLER"]
+
+    private var keys: [String] {
+        let all = entry.food.extra.keys
+        return metadata.filter { all.contains($0) } +
+            all.filter { !metadata.contains($0) }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    var body: some View {
+        Section {
+            DisclosureGroup("Tüm besin değerleri", isExpanded: $expanded) {
+                ForEach(keys, id: \.self) { key in
+                    let row = detail(key)
+                    LabeledContent(row.label) {
+                        Text(row.value).monospacedDigit().multilineTextAlignment(.trailing)
+                    }
+                    .font(.subheadline)
+                }
+            }
+        }
+    }
+
+    private func detail(_ key: String) -> (label: String, value: String) {
+        let raw = (entry.food.extra[key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if metadata.contains(key) { return (key, raw.isEmpty ? "—" : raw) }
+        let label = key.replacingOccurrences(of: #"/\s*100\s*(?:g|ml)"#, with: "",
+                                             options: [.regularExpression, .caseInsensitive])
+        guard let base = Double(raw.replacingOccurrences(of: ",", with: ".")), base.isFinite else {
+            return (label, raw.isEmpty || raw == "-" ? "—" : raw)
+        }
+        let value = base * (entry.amount / entry.food.unit.basis)
+        guard value.isFinite else { return (label, "—") }
+        let text = value.formatted(.number.locale(JournalStyle.locale)
+            .precision(.significantDigits(1...8)).grouping(.never))
+        return (label, text)
     }
 }
