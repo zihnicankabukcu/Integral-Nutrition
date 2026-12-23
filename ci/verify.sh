@@ -20,6 +20,8 @@ echo "PASS: iPhone + iPad Release package"
 python3 - "$app/Info.plist" <<'END'
 import plistlib,sys
 info = plistlib.load(open(sys.argv[1], 'rb'))
+assert info.get('NSHealthUpdateUsageDescription') and 'NSHealthShareUsageDescription' not in info
+print("PASS: write-only HealthKit usage description")
 assert info['NSUbiquitousContainers'] == plistlib.load(open('Config/Info.plist','rb'))['NSUbiquitousContainers']
 print("PASS: public iCloud Drive document folder")
 END

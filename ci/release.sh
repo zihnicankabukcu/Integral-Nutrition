@@ -110,6 +110,14 @@ require(not profile.get("ProvisionedDevices") and not profile.get("ProvisionsAll
         and entitlements.get("get-task-allow") is False
         and entitlements.get("beta-reports-active") is True,
         "An App Store Connect distribution profile is required.")
+require(entitlements.get("com.apple.developer.healthkit") is True, "HealthKit permission missing.")
+container = "iCloud." + bundle
+for capability in ["icloud-container-identifiers", "ubiquity-container-identifiers"]:
+    require(entitlements.get("com.apple.developer." + capability) == [container],
+            "The installed profile must cover the Integral iCloud container.")
+services = entitlements.get("com.apple.developer.icloud-services", [])
+require(services == "*" or "CloudDocuments" in services,
+        "The installed profile must enable iCloud Drive documents.")
 profile_id = profile["UUID"]
 require(str(uuid.UUID(profile_id)).upper() == profile_id.upper(), "Invalid profile UUID.")
 identities = (root / "identities").read_text()
@@ -153,7 +161,7 @@ import plistlib,sys
 signed = plistlib.load(open(sys.argv[1],'rb'))
 for key,value in plistlib.load(open('Config/Integral.entitlements','rb')).items():
     assert signed.get(key) == value, key
-print("PASS: Integral signed iCloud Drive permissions")
+print("PASS: Integral signed HealthKit and iCloud Drive permissions")
 END
 [[ "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" == "$bundle" ]] || fail "Archived app identifier mismatch."
 [[ "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" == "$number" ]] || fail "Unexpected build number."

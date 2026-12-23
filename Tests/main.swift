@@ -224,3 +224,19 @@ let migrated = try JournalDatabase(at: priorURL).replica().validated()
 let reopened = try JournalDatabase(at: priorURL).replica()
 precondition(migrated == reopened && migrated.values.count == 3)
 print("PASS: legacy diary, calibration and catalog migration, stale editor rejection")
+
+var tea = item
+tea.food.extra["KAFEİN (g/100 g)"] = "0,02"
+tea.food.extra["ŞEKER (g/100 g)"] = "1.5"
+tea.amount = 400
+precondition(HealthField.caffeine.value(tea) == 0.08 && HealthField.sugar.value(tea) == 6)
+precondition(HealthField.water.value(tea) == nil && HealthField.protein.value(tea) == nil)
+let keyBefore = HealthField.kcal.key(tea.id)
+tea.amount = 200
+precondition(HealthField.kcal.value(tea) == 20 && keyBefore == HealthField.kcal.key(tea.id))
+precondition(HealthField.water.key(tea.id) != keyBefore)
+tea.food.name = "SU"
+precondition(HealthField.water.value(tea) == 200)
+tea.food.missing.insert("kcal")
+precondition(HealthField.kcal.value(tea) == nil)
+print("PASS: Health values, missing data, portion scaling, water, caffeine and stable sync keys")

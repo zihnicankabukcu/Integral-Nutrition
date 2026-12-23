@@ -23,6 +23,7 @@ struct DashboardView: View {
     @State private var day = Date.now
     @State private var sheet: EntrySheet?
     @State private var removal: DiaryEntry?
+    @State private var showingHealth = false
     @State private var showingDrive = false
     @State private var showingAPI = false
     @State private var importing = false
@@ -72,6 +73,7 @@ struct DashboardView: View {
                     Menu {
                         Button { sheet = .bulk } label: { Label("Toplu besin girişi", systemImage: "doc.on.clipboard") }
                         Button { sheet = .assistant } label: { Label("Besin asistanı", systemImage: "sparkles") }
+                        Button { showingHealth = true } label: { Label("Apple Sağlık", systemImage: "heart.fill") }
                         Button { showingDrive = true } label: { Label("iCloud Drive", systemImage: "icloud") }
                         Button { showingAPI = true } label: {
                             Label("Yapay zekâ API", systemImage: "key")
@@ -102,6 +104,7 @@ struct DashboardView: View {
                 EntryComposer(date: entry.date, entry: entry) { day = $0 }
             }
         }
+        .sheet(isPresented: $showingHealth) { HealthSettings(writer: store.health) }
         .sheet(isPresented: $showingDrive) {
             NavigationStack {
                 Form {

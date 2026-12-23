@@ -17,7 +17,16 @@ final class DiaryStore: ObservableObject {
     @Published private(set) var syncing = false
     private var pending = false
 
+    let health = HealthWriter()
+
+    func syncHealth() {
+        guard health.enabled, let database else { return }
+        do { health.submit(try database.replica()) }
+        catch { errorMessage = error.localizedDescription }
+    }
+
     func syncDrive() {
+        syncHealth()
         guard let database else {
             driveStatus = "Eşitleme henüz başlatılamadı."
             return
@@ -39,6 +48,7 @@ final class DiaryStore: ObservableObject {
                     let changes = try database.apply(incoming)
                     if !changes.isEmpty {
                         entries = try database.entries()
+                        syncHealth()
                         samples = try database.samples()
                         if changes.contains("catalog"), let list = try database.catalog() { setCatalog(list) }
                     }
