@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSHealthShareUsageDescription</key>
+	<string>Integral yalnızca beslenme günlüğündeki değerleri Sağlık’a aktarmak ve kendi kayıtlarını güncellemek için Sağlık bağlantısını kullanır. Sağlık verilerini okumaz.</string>
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>Integral, günlüğündeki öğünlerin enerji, besin, kafein ve içme suyu değerlerini seçtiğin izinlerle Apple Sağlık’a yazar ve değişiklikleri günceller.</string>
 	<key>NSUbiquitousContainers</key>
