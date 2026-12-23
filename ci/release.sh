@@ -155,7 +155,7 @@ xcodebuild -quiet -project IntegralNutrition.xcodeproj -scheme IntegralNutrition
     PROVISIONING_PROFILE_SPECIFIER="$profile_id" archive
 app="$archive/Products/Applications/IntegralNutrition.app"
 codesign --verify --strict "$app"
-codesign -d --entitlements - "$app" > "$dir/signed.plist"
+codesign --display --entitlements - --xml "$app" | plutil -convert xml1 -o - - > "$dir/signed.plist"
 python3 - "$dir/signed.plist" <<'END'
 import plistlib,sys
 signed = plistlib.load(open(sys.argv[1],'rb'))
