@@ -42,25 +42,106 @@ private struct KeyStore {
 struct APISettings: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("api.active") private var active = AIProvider.openai.rawValue
+    @AppStorage("api.profiles") private var profileData = Data()
+    @State private var adding = false
+    private var profiles: [AIProvider.Profile] {
+        (try? JSONDecoder().decode([AIProvider.Profile].self, from: profileData)) ?? []
+    }
+
     var body: some View {
         NavigationStack {
-            let provider = AIProvider(rawValue: active) ?? .openai
-            ProviderForm(provider: provider, active: $active)
-                .id(provider.id)
-                .navigationTitle("Yapay zekâ API")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Bitti") { dismiss() }
-                    }
+            let providers = AIProvider.allCases + profiles.compactMap { AIProvider($0) }
+            let provider = providers.first { $0.selection == active } ?? .openai
+            ProviderForm(provider: provider, providers: providers, active: $active, adding: $adding) {
+                guard let id = provider.profileID else { return }
+                let remaining = profiles.filter { $0.id != id }
+                profileData = try JSONEncoder().encode(remaining)
+                active = AIProvider.openai.rawValue
+            }
+            .id(provider.id)
+            .navigationTitle("Yapay zekâ API")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Bitti") { dismiss() }
                 }
+            }
+            .sheet(isPresented: $adding) {
+                NewConnection { item in
+                    profileData = try JSONEncoder().encode(profiles + [item])
+                    active = item.id.uuidString
+                    adding = false
+                }
+            }
+        }
+    }
+}
+
+private struct NewConnection: View {
+    let save: (AIProvider.Profile) throws -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var address = ""
+    @State private var format = AIProvider.Format.chat
+    @State private var auth = AIProvider.Auth.bearer
+    @State private var errorText = ""
+    @State private var id = UUID()
+
+    private var item: AIProvider.Profile {
+        .init(id: id, name: name, address: address, format: format, auth: auth)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Bağlantı adı", text: $name)
+                    TextField("https://sunucu.com/v1", text: $address, axis: .vertical)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                    Picker("API biçimi", selection: $format) {
+                        ForEach(AIProvider.Format.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }.onChange(of: format) { _, new in
+                        auth = new == .messages ? .anthropic : .bearer
+                    }
+                    Picker("Kimlik doğrulama", selection: $auth) {
+                        ForEach(AIProvider.Auth.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                } footer: {
+                    Text("HTTPS temel adresini sürüm yolu dahil gir. Anahtarı adrese yazma. Kaydettikten sonra anahtarını bu bağlantıya özel ekleyebilirsin.")
+                }
+                if let preview = AIProvider(item) {
+                    Section("İstek adresi") {
+                        Text(verbatim: preview.base.appendingPathComponent(format.path).absoluteString)
+                            .font(.footnote.monospaced())
+                        Text("Yalnızca güvendiğin sunucuları ekle. Soruların ve varsa anahtarın bu sunucuya gider.")
+                            .font(.footnote)
+                    }
+                } else if !address.isEmpty {
+                    Text("Bağlantıya ad ver ve sorgu parametresi içermeyen geçerli bir HTTPS adresi gir. Adresin API biçimiyle eşleştiğini kontrol et.").font(.footnote)
+                }
+                if !errorText.isEmpty { Text(errorText) }
+            }
+            .navigationTitle("Özel bağlantı")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Vazgeç") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Ekle") {
+                        do { try save(item) } catch { errorText = "Bağlantı kaydedilemedi." }
+                    }.disabled(AIProvider(item) == nil)
+                }
+            }
         }
     }
 }
 
 private struct ProviderForm: View {
     let provider: AIProvider
+    let providers: [AIProvider]
     @Binding var active: String
+    @Binding var adding: Bool
+    let remove: () throws -> Void
+    @State private var removing = false
     @State private var draft = ""
     @State private var configured = false
     @State private var model = ""
@@ -74,7 +155,7 @@ private struct ProviderForm: View {
 
     private var store: KeyStore { KeyStore(provider: provider) }
     private var modelKey: String { "api.model." + provider.id }
-    private var ready: Bool { configured && draft.isEmpty && !busy }
+    private var ready: Bool { (configured || provider.auth == .none) && draft.isEmpty && !busy }
     private var selected: String { model.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var message: String { prompt.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -82,10 +163,25 @@ private struct ProviderForm: View {
         Form {
             Section {
                 Picker("Sağlayıcı", selection: $active) {
-                    ForEach(AIProvider.allCases) { p in Text(p.rawValue).tag(p.rawValue) }
+                    ForEach(providers) { p in Text(verbatim: p.rawValue).tag(p.selection) }
                 }
                 .disabled(busy)
-                Text(verbatim: provider.id).font(.footnote).foregroundStyle(.secondary)
+                Button { adding = true } label: { Label("Özel bağlantı ekle", systemImage: "plus.circle") }.disabled(busy)
+                Text(verbatim: provider.base.absoluteString).font(.footnote).foregroundStyle(.secondary)
+                if provider.profileID != nil {
+                    Text(provider.format.rawValue + " · " + provider.auth.rawValue).font(.caption)
+                    Button("Bağlantıyı kaldır", role: .destructive) { removing = true }.disabled(busy)
+                        .confirmationDialog("Bağlantı, anahtarı ve model ayarı bu cihazdan silinsin mi?", isPresented: $removing, titleVisibility: .visible) {
+                            Button("Kaldır", role: .destructive) {
+                                do {
+                                    try store.delete()
+                                    UserDefaults.standard.removeObject(forKey: modelKey)
+                                    try remove()
+                                } catch { status = "Bağlantı kaldırılamadı." }
+                            }
+                        }
+                }
+                if provider.auth != .none {
                 SecureField(configured ? "Yeni API anahtarı" : "API anahtarı", text: $draft)
                     .textInputAutocapitalization(.never).autocorrectionDisabled().privacySensitive()
                 Button(configured ? "Anahtarı güncelle" : "Anahtarı kaydet") {
@@ -99,6 +195,7 @@ private struct ProviderForm: View {
                 }.disabled(draft.isEmpty || busy)
                 if configured {
                     Button("Kayıtlı anahtarı sil", role: .destructive) { deleting = true }.disabled(busy)
+                }
                 }
             } header: {
                 Label(configured ? "Anahtar kayıtlı" : "Bağlantı", systemImage: configured ? "lock.fill" : "key")
@@ -156,7 +253,7 @@ private struct ProviderForm: View {
     }
 
     private func run(listing: Bool) {
-        guard ready, let key = try? store.read() else { status = "Kayıtlı anahtar okunamadı."; return }
+        guard ready, let key = provider.auth == .none ? Optional("") : (try? store.read()) else { status = "Kayıtlı anahtar okunamadı."; return }
         let question = (model: selected, text: message)
         status = ""
         busy = true

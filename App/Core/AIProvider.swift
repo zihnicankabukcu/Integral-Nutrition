@@ -3,24 +3,81 @@ import Foundation
 import FoundationNetworking
 #endif
 
-enum AIProvider: String, CaseIterable, Identifiable, Sendable {
-    case openai = "ChatGPT (OpenAI)"
-    case claude = "Claude"
-    case gemini = "Gemini"
-    case one = "One AI API Key"
-    case inferway = "Inferway"
-    case malibu = "Malibu"
-
-    var id: String { base.host! }
-    var base: URL {
-        switch self {
-        case .openai: return URL(string: "https://api.openai.com/v1/")!
-        case .claude: return URL(string: "https://api.anthropic.com/v1/")!
-        case .gemini: return URL(string: "https://generativelanguage.googleapis.com/v1beta/openai/")!
-        case .one: return URL(string: "https://api.oneaiapikey.com/v1/")!
-        case .inferway: return URL(string: "https://api.inferway.ai/v1/")!
-        case .malibu: return URL(string: "https://api.malibu.tech/v1/")!
+struct AIProvider: Identifiable, Equatable, Sendable {
+    enum Format: String, Codable, CaseIterable, Sendable {
+        case chat = "Chat Completions"
+        case messages = "Anthropic Messages"
+        case responses = "OpenAI Responses"
+        var path: String {
+            switch self {
+            case .chat: return "chat/completions"
+            case .messages: return "messages"
+            case .responses: return "responses"
+            }
         }
+    }
+
+    enum Auth: String, Codable, CaseIterable, Sendable {
+        case bearer = "Bearer"
+        case anthropic = "x-api-key"
+        case apiKey = "api-key"
+        case google = "x-goog-api-key"
+        case none = "Anahtarsız"
+    }
+
+    struct Profile: Codable, Identifiable, Sendable {
+        let id: UUID
+        let name: String
+        let address: String
+        let format: Format
+        let auth: Auth
+    }
+
+    let rawValue: String
+    let base: URL
+    let format: Format
+    let auth: Auth
+    let profileID: UUID?
+    var id: String {
+        guard let profileID else { return base.host! }
+        return "custom-" + profileID.uuidString + "-" + base.absoluteString
+    }
+    var selection: String { profileID?.uuidString ?? rawValue }
+    private init(_ title: String, _ url: String, _ format: Format = .chat, _ auth: Auth = .bearer) {
+        rawValue = title
+        base = URL(string: url)!
+        self.format = format
+        self.auth = auth
+        profileID = nil
+    }
+    static let openai = AIProvider("ChatGPT (OpenAI)", "https://api.openai.com/v1/")
+    static let claude = AIProvider("Claude", "https://api.anthropic.com/v1/", .messages, .anthropic)
+    static let allCases: [AIProvider] = [
+        openai, claude,
+        AIProvider("Gemini", "https://generativelanguage.googleapis.com/v1beta/openai/"),
+        AIProvider("One AI API Key", "https://api.oneaiapikey.com/v1/"),
+        AIProvider("Inferway", "https://api.inferway.ai/v1/"),
+        AIProvider("Malibu", "https://api.malibu.tech/v1/")
+    ]
+
+    init?(_ profile: Profile) {
+        let address = profile.address.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = profile.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty, !address.contains("\\"), !address.contains(where: { $0.isWhitespace }),
+              let url = URL(string: address), url.scheme?.lowercased() == "https",
+              let host = url.host, !host.isEmpty, url.user == nil, url.password == nil,
+              url.query == nil, url.fragment == nil else { return nil }
+        var root = url
+        for candidate in Format.allCases where url.path.hasSuffix("/" + candidate.path) {
+            guard candidate == profile.format else { return nil }
+            for _ in candidate.path.split(separator: "/") { root.deleteLastPathComponent() }
+            break
+        }
+        rawValue = title
+        base = root
+        format = profile.format
+        auth = profile.auth
+        profileID = profile.id
     }
 
     enum Failure: LocalizedError {
@@ -38,18 +95,19 @@ enum AIProvider: String, CaseIterable, Identifiable, Sendable {
     }
 
     func request(key: String, question: (model: String, text: String)? = nil) throws -> URLRequest {
-        guard !key.isEmpty, key.utf8.allSatisfy({ (33...126).contains($0) }) else { throw Failure.key }
-        let path = question == nil ? "models" : (self == .claude ? "messages" : "chat/completions")
+        guard auth == .none || (!key.isEmpty && key.utf8.allSatisfy({ (33...126).contains($0) })) else { throw Failure.key }
+        let path = question == nil ? "models" : format.path
         var r = URLRequest(url: base.appendingPathComponent(path), timeoutInterval: 90)
-        if self == .claude {
-            r.setValue(key, forHTTPHeaderField: "x-api-key")
-            r.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
-        } else {
-            r.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
+        switch auth {
+        case .none: break
+        case .bearer: r.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
+        default: r.setValue(key, forHTTPHeaderField: auth.rawValue)
         }
+        if format == .messages { r.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version") }
         if let q = question {
             var body: [String: Any] = ["model": q.model, "messages": [["role":"user", "content":q.text]]]
-            if self == .claude { body["max_tokens"] = 2048 }
+            if format == .responses { body = ["model": q.model, "input": q.text] }
+            if format == .messages { body["max_tokens"] = 2048 }
             r.httpMethod = "POST"
             r.setValue("application/json", forHTTPHeaderField: "Content-Type")
             r.httpBody = try JSONSerialization.data(withJSONObject: body)
@@ -67,7 +125,11 @@ enum AIProvider: String, CaseIterable, Identifiable, Sendable {
             return result
         }
         let answer: String?
-        if self == .claude {
+        if format == .responses {
+            let output = obj["output"] as? [Object] ?? []
+            let blocks = output.flatMap { $0["content"] as? [Object] ?? [] }
+            answer = blocks.compactMap { $0["text"] as? String }.joined(separator: "\n")
+        } else if format == .messages {
             answer = (obj["content"] as? [Object])?.compactMap { $0["text"] as? String }.joined(separator: "\n")
         } else {
             let first = (obj["choices"] as? [Object])?.first

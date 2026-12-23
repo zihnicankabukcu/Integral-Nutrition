@@ -96,3 +96,25 @@ for provider in AIProvider.allCases {
     precondition((try? provider.parse(Data(), listing:false)) == nil)
 }
 print("PASS: six provider request and response formats, offline")
+
+for format in AIProvider.Format.allCases {
+    for auth in AIProvider.Auth.allCases {
+        let item = AIProvider.Profile(id: UUID(), name: "Özel", address: "https://example.org:8443/proxy/v1/" + format.path, format: format, auth: auth)
+        let api = AIProvider(item)!
+        let key = auth == .none ? "" : "test-only"
+        let req = try api.request(key: key, question: ("test","hello"))
+        let list = try api.request(key: key)
+        precondition(req.url?.absoluteString == item.address)
+        precondition(list.url?.absoluteString == "https://example.org:8443/proxy/v1/models")
+        if auth == .none { precondition(req.value(forHTTPHeaderField: "Authorization") == nil) }
+        else if auth != .bearer { precondition(req.value(forHTTPHeaderField: auth.rawValue) == key) }
+        if format == .responses {
+            let result = try api.parse(Data(#"{"output":[{"content":[{"text":"ok"}]}]}"#.utf8), listing: false)
+            precondition(result == ["ok"])
+        }
+    }
+}
+for bad in ["http://example.org", "https://example.org?key=bad", "https://key@example.org", "https://example.org#test", "https://example.org/messages"] {
+    precondition(AIProvider(.init(id: UUID(), name: "Test", address: bad, format: .chat, auth: .bearer)) == nil)
+}
+print("PASS: custom hosts, protocols, credentials and URL validation")
