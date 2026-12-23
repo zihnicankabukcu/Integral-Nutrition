@@ -94,7 +94,7 @@ struct AIProvider: Identifiable, Equatable, Sendable {
         }
     }
 
-    func request(key: String, question: (model: String, text: String)? = nil) throws -> URLRequest {
+    func request(key: String, question: (model: String, text: String)? = nil, photo: Data? = nil) throws -> URLRequest {
         guard auth == .none || (!key.isEmpty && key.utf8.allSatisfy({ (33...126).contains($0) })) else { throw Failure.key }
         let path = question == nil ? "models" : format.path
         var r = URLRequest(url: base.appendingPathComponent(path), timeoutInterval: 90)
@@ -108,6 +108,22 @@ struct AIProvider: Identifiable, Equatable, Sendable {
             var body: [String: Any] = ["model": q.model, "messages": [["role":"user", "content":q.text]]]
             if format == .responses { body = ["model": q.model, "input": q.text] }
             if format == .messages { body["max_tokens"] = 2048 }
+            if let photo {
+                let encoded = photo.base64EncodedString()
+                let url = "data:image/jpeg;base64," + encoded
+                let block: [String: Any]
+                switch format {
+                case .messages:
+                    block = ["type":"image", "source":["type":"base64", "media_type":"image/jpeg", "data":encoded]]
+                case .responses:
+                    block = ["type":"input_image", "image_url":url]
+                case .chat:
+                    block = ["type":"image_url", "image_url":["url":url]]
+                }
+                let content: [[String: Any]] = [block, ["type":format == .responses ? "input_text" : "text", "text":q.text]]
+                let message: [String: Any] = ["role":"user", "content":content]
+                body[format == .responses ? "input" : "messages"] = [message]
+            }
             r.httpMethod = "POST"
             r.setValue("application/json", forHTTPHeaderField: "Content-Type")
             r.httpBody = try JSONSerialization.data(withJSONObject: body)
@@ -139,8 +155,8 @@ struct AIProvider: Identifiable, Equatable, Sendable {
         return [answer]
     }
 
-    func send(key: String, question: (model: String, text: String)? = nil) async throws -> [String] {
-        let r = try request(key: key, question: question)
+    func send(key: String, question: (model: String, text: String)? = nil, photo: Data? = nil) async throws -> [String] {
+        let r = try request(key: key, question: question, photo: photo)
         let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil
         config.httpCookieStorage = nil

@@ -3,11 +3,14 @@ import UniformTypeIdentifiers
 import UIKit
 
 private enum EntrySheet: Identifiable {
+    case bulk, assistant
     case add(Date)
     case edit(DiaryEntry)
 
     var id: String {
         switch self {
+        case .bulk: return "bulk"
+        case .assistant: return "assistant"
         case .add: return "add"
         case .edit(let entry): return entry.id.uuidString
         }
@@ -66,6 +69,8 @@ struct DashboardView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
+                        Button { sheet = .bulk } label: { Label("Toplu besin girişi", systemImage: "doc.on.clipboard") }
+                        Button { sheet = .assistant } label: { Label("Besin asistanı", systemImage: "sparkles") }
                         Button { showingAPI = true } label: {
                             Label("Yapay zekâ API", systemImage: "key")
                         }
@@ -87,6 +92,8 @@ struct DashboardView: View {
         .environment(\.locale, JournalStyle.locale)
         .sheet(item: $sheet) { route in
             switch route {
+            case .bulk: BulkEntry(text: "") { day = $0 }
+            case .assistant: MealAssistant(day: day) { day = $0 }
             case let .add(date):
                 EntryComposer(date: date, entry: nil) { day = $0 }
             case let .edit(entry):
@@ -178,6 +185,20 @@ struct DashboardView: View {
     }
 
     private var addButton: some View {
+        HStack(spacing: 10) {
+            Button { sheet = .bulk } label: {
+                Image(systemName: "doc.on.clipboard").frame(width: 48, height: 52).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16))
+            }.accessibilityLabel("Toplu besin girişi")
+            singleEntry
+            Button { sheet = .assistant } label: {
+                Image(systemName: "sparkles").frame(width: 48, height: 52).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16))
+            }.accessibilityLabel("Besin asistanı")
+        }
+        .padding(.horizontal, 16).padding(.vertical, 10)
+        .background(.ultraThinMaterial)
+    }
+
+    private var singleEntry: some View {
         Button {
             let time = calendar.dateComponents([.hour, .minute], from: Date.now)
             let date = calendar.date(bySettingHour: time.hour ?? 0, minute: time.minute ?? 0, second: 0, of: day) ?? day
@@ -190,8 +211,7 @@ struct DashboardView: View {
                 .background(Color(red: 0, green: 0.39, blue: 0.34), in: RoundedRectangle(cornerRadius: 17))
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, 20).padding(.vertical, 10)
-        .background(.ultraThinMaterial)
+
     }
 
     private func copyForNumbers() {

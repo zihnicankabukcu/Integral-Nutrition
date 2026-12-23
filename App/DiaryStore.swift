@@ -4,6 +4,7 @@ import Combine
 @MainActor
 final class DiaryStore: ObservableObject {
     @Published private(set) var entries: [DiaryEntry] = []
+    @Published private(set) var samples: [PortionSample] = []
     @Published private(set) var foods: [Food] = []
     @Published var errorMessage: String?
     @Published var importSummary: String?
@@ -19,6 +20,7 @@ final class DiaryStore: ObservableObject {
             let url = folder.appendingPathComponent("Diary.sqlite")
             let db = try JournalDatabase(at: url)
             entries = try db.entries()
+            samples = try db.samples()
             database = db
             if let local = try db.catalog() {
                 setCatalog(local)
@@ -82,5 +84,23 @@ final class DiaryStore: ObservableObject {
                 importSummary = "\(list.count) besin kaydedildi. Günlükteki eski porsiyonlar ve değerler korundu."
             } catch { errorMessage = error.localizedDescription }
         }
+    }
+}
+
+extension DiaryStore {
+    func saveBatch(_ items: [DiaryEntry]) throws {
+        guard let database else { throw JournalFailure.write }
+        try database.insertBatch(items)
+        entries.append(contentsOf: items)
+    }
+    func remember(_ sample: PortionSample) throws {
+        guard let database else { throw JournalFailure.write }
+        try database.addSample(sample)
+        samples.insert(sample, at: 0)
+    }
+    func forget(_ id: UUID) throws {
+        guard let database else { throw JournalFailure.write }
+        try database.removeSample(id)
+        samples.removeAll { $0.id == id }
     }
 }

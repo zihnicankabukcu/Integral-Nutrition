@@ -118,3 +118,41 @@ for bad in ["http://example.org", "https://example.org?key=bad", "https://key@ex
     precondition(AIProvider(.init(id: UUID(), name: "Test", address: bad, format: .chat, auth: .bearer)) == nil)
 }
 print("PASS: custom hosts, protocols, credentials and URL validation")
+
+let pasted = "01.01.1970 00:00\tG02001\t12,50\r\n02.01.1970 23:59  g02001  14.25\n"
+let importedBatch = MealBatch(pasted, foods: [drink], existing: [], calendar: cal)
+precondition(importedBatch.items.map(\.amount) == [12.5,14.25] && importedBatch.errors.isEmpty)
+let back = MealBatch(NumbersExport.text(importedBatch.items, calendar: cal), foods: [drink], existing: importedBatch.items, calendar: cal)
+precondition(back.items.isEmpty && back.repeats == 2)
+let repeated = MealBatch(pasted + pasted, foods: [drink], existing: [], calendar: cal, allowRepeats: true)
+precondition(repeated.items.count == 4 && repeated.repeats == 2)
+let malformed = MealBatch("31.02.2026 23:00 G02001 1\n01.01.2026 24:60 G02001 3\n01.01.2026 00:00 G99999 4\n01.01.2026 00:00 G02001 -1\nincomplete", foods: [drink], existing: [], calendar: cal)
+precondition(malformed.errors.count == 5 && malformed.items.isEmpty)
+let atomic = try JournalDatabase(at: temp.appendingPathComponent("atomic.sqlite"))
+precondition((try? atomic.insertBatch([item, manual])) == nil)
+let unchanged = try atomic.entries()
+precondition(unchanged.isEmpty)
+try atomic.insertBatch(importedBatch.items)
+let persisted = try atomic.entries()
+precondition(persisted.count == 2)
+let example = PortionSample(code: drink.id, unit: drink.unit, estimate: 100, actual: 120, note: "test")
+try atomic.addSample(example)
+let readBack = try atomic.samples()
+precondition(readBack.first?.id == example.id)
+let ex2 = PortionSample(code: drink.id, unit: drink.unit, estimate: 100, actual: 80, note: "")
+let other = PortionSample(code: "G99999", unit: drink.unit, estimate: 100, actual: 200, note: "")
+precondition(PortionSample.adjusted(200, samples: [example,other], food: drink) == 240)
+precondition(PortionSample.adjusted(200, samples: [example,ex2,other], food: drink) == 200)
+precondition(PortionSample.prediction("Örnek\nTAHMIN=123,45") == 123.45)
+try atomic.removeSample(example.id)
+let forgotten = try atomic.samples()
+precondition(forgotten.isEmpty)
+for kind in AIProvider.Format.allCases {
+    let service = AIProvider(.init(id: UUID(), name: "Unit", address: "https://example.org/v1", format: kind, auth: .none))!
+    let imageRequest = try service.request(key: "", question: ("test","sample"), photo: Data([1,2,3]))
+    let payload = try JSONSerialization.jsonObject(with: imageRequest.httpBody!) as! [String:Any]
+    let messages = payload[kind == .responses ? "input" : "messages"] as! [[String:Any]]
+    let parts = messages[0]["content"] as! [[String:Any]]
+    precondition(parts.count == 2 && parts.last?["text"] as? String == "sample")
+}
+print("PASS: paste, duplicates, rollback, calibration persistence, image formats")

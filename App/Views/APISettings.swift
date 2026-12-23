@@ -1,7 +1,7 @@
 import SwiftUI
 import Security
 
-private struct KeyStore {
+struct KeyStore {
     let provider: AIProvider
     private var query: [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,

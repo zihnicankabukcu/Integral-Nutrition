@@ -27,6 +27,7 @@ final class JournalDatabase {
         let setup = """
             CREATE TABLE IF NOT EXISTS journal (id TEXT PRIMARY KEY, entry BLOB NOT NULL);
             CREATE TABLE IF NOT EXISTS catalog (id INTEGER PRIMARY KEY CHECK (id=1), payload BLOB NOT NULL);
+            CREATE TABLE IF NOT EXISTS portion_examples (id TEXT PRIMARY KEY, payload BLOB NOT NULL);
             """
         guard sqlite3_exec(handle, setup, nil, nil, nil) == SQLITE_OK else {
             throw JournalFailure.read
@@ -72,6 +73,36 @@ final class JournalDatabase {
     func remove(_ id: UUID) throws {
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(connection, "DELETE FROM journal WHERE id=?1", -1, &stmt, nil) == SQLITE_OK else { throw JournalFailure.write }
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_bind_text(stmt, 1, id.uuidString, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self)) == SQLITE_OK,
+              sqlite3_step(stmt) == SQLITE_DONE else { throw JournalFailure.write }
+    }
+}
+
+extension JournalDatabase {
+    func insertBatch(_ entries: [DiaryEntry]) throws {
+        guard !entries.isEmpty, sqlite3_exec(connection, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK else { throw JournalFailure.write }
+        do {
+            for e in entries {
+                guard e.valid else { throw JournalFailure.invalid }
+                try write("INSERT INTO journal(id,entry) VALUES (?1,?2)", key: e.id.uuidString, data: JSONEncoder().encode(e))
+            }
+            guard sqlite3_exec(connection, "COMMIT", nil, nil, nil) == SQLITE_OK else { throw JournalFailure.write }
+        } catch {
+            sqlite3_exec(connection, "ROLLBACK", nil, nil, nil)
+            throw error
+        }
+    }
+    func samples() throws -> [PortionSample] {
+        try read(PortionSample.self, "SELECT payload FROM portion_examples ORDER BY rowid DESC")
+    }
+    func addSample(_ sample: PortionSample) throws {
+        guard sample.estimate > 0, sample.actual > 0 else { throw JournalFailure.invalid }
+        try write("INSERT INTO portion_examples(id,payload) VALUES (?1,?2)", key: sample.id.uuidString, data: JSONEncoder().encode(sample))
+    }
+    func removeSample(_ id: UUID) throws {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(connection, "DELETE FROM portion_examples WHERE id=?1", -1, &stmt, nil) == SQLITE_OK else { throw JournalFailure.write }
         defer { sqlite3_finalize(stmt) }
         guard sqlite3_bind_text(stmt, 1, id.uuidString, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self)) == SQLITE_OK,
               sqlite3_step(stmt) == SQLITE_DONE else { throw JournalFailure.write }
