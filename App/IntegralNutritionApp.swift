@@ -2,11 +2,19 @@ import SwiftUI
 
 @main
 struct IntegralNutritionApp: App {
+    @Environment(\.scenePhase) private var phase
     @StateObject private var store = DiaryStore()
     var body: some Scene {
         WindowGroup {
             DashboardView()
                 .environmentObject(store)
+                .task(id: phase) {
+                    guard phase == .active else { return }
+                    while !Task.isCancelled {
+                        store.syncDrive()
+                        do { try await Task.sleep(for: .seconds(45)) } catch { return }
+                    }
+                }
                 .overlay {
                     if store.importing {
                         ProgressView("Besinler okunuyor…")

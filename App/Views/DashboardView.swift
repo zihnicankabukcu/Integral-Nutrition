@@ -23,6 +23,7 @@ struct DashboardView: View {
     @State private var day = Date.now
     @State private var sheet: EntrySheet?
     @State private var removal: DiaryEntry?
+    @State private var showingDrive = false
     @State private var showingAPI = false
     @State private var importing = false
     @State private var copyStatus: String?
@@ -71,6 +72,7 @@ struct DashboardView: View {
                     Menu {
                         Button { sheet = .bulk } label: { Label("Toplu besin girişi", systemImage: "doc.on.clipboard") }
                         Button { sheet = .assistant } label: { Label("Besin asistanı", systemImage: "sparkles") }
+                        Button { showingDrive = true } label: { Label("iCloud Drive", systemImage: "icloud") }
                         Button { showingAPI = true } label: {
                             Label("Yapay zekâ API", systemImage: "key")
                         }
@@ -98,6 +100,23 @@ struct DashboardView: View {
                 EntryComposer(date: date, entry: nil) { day = $0 }
             case let .edit(entry):
                 EntryComposer(date: entry.date, entry: entry) { day = $0 }
+            }
+        }
+        .sheet(isPresented: $showingDrive) {
+            NavigationStack {
+                Form {
+                    Section("Dosyalar → iCloud Drive → Integral Nutrition") {
+                        Label(store.syncing ? "Eşitleniyor…" : store.driveStatus, systemImage: "icloud")
+                        Button("Şimdi eşitle") { store.syncDrive() }.disabled(store.syncing)
+                    }
+                    Section("Cihazlar arası eşitleme") {
+                        Text("Günlük, porsiyon kalibrasyonları ve içe aktardığın besin listesi aynı iCloud hesabında birleşir. Çevrimdışı çalışmak için cihazda bir kopya kalır.")
+                        Text("Her cihaz ayrı bir dosya yazar. Bu dosyaları paylaşma veya elle değiştirme. Aynı kayıtta son düzenleme geçerlidir. Silme işlemi önceliklidir.")
+                        Text("API anahtarları, fotoğraflar ve sohbetler bu klasöre yazılmaz.")
+                    }
+                }
+                .navigationTitle("iCloud Drive")
+                .toolbar { Button("Bitti") { showingDrive = false } }
             }
         }
         .sheet(isPresented: $showingAPI) { APISettings() }

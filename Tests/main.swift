@@ -198,3 +198,7 @@ var malformedReplica = merged
 malformedReplica.values["j" + UUID().uuidString] = .init(stamp: 10, tie: "x", data: Data([0,1]))
 precondition((try? leftDB.apply(malformedReplica)) == nil)
 print("PASS: offline additions, shared catalog, edits, deletion, calibration, replay, corrupted file")
+do {
+    try leftDB.upsert(item)
+    fatalError("A stale open editor restored a deleted row")
+} catch JournalFailure.write { }

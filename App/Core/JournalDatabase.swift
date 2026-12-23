@@ -117,7 +117,11 @@ extension JournalDatabase {
 extension JournalDatabase {
     // The change and its sync metadata commit or roll back as a unit.
     private static var changeTracking: String {
-        var sql = "\n"
+        var sql = """
+        CREATE TRIGGER IF NOT EXISTS prevent_resurrection BEFORE INSERT ON journal
+        WHEN EXISTS(SELECT 1 FROM versions WHERE k='j'||NEW.id AND payload IS NULL)
+        BEGIN SELECT RAISE(ABORT,'Deleted entry'); END;
+        """
         for (table, prefix, column) in [("journal","j","entry"), ("portion_examples","s","payload"), ("catalog","catalog","payload")] {
             for op in ["INSERT", "UPDATE", "DELETE"] {
                 if op == "DELETE" && table == "catalog" { continue }

@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import UIKit
 
 @MainActor
 final class DiaryStore: ObservableObject {
@@ -12,6 +13,41 @@ final class DiaryStore: ObservableObject {
     private var index: [(String, Food)] = []
     private var database: JournalDatabase?
     private var calendar: Calendar { Calendar(identifier: .gregorian) }
+
+    @Published private(set) var driveStatus = "iCloud Drive bekleniyor…"
+    @Published private(set) var syncing = false
+    private var pending = false
+
+    func syncDrive() {
+        guard let database, let device = UIDevice.current.identifierForVendor else {
+            driveStatus = "Eşitleme henüz başlatılamadı."
+            return
+        }
+        if syncing { pending = true; return }
+        syncing = true
+        Task {
+            defer {
+                syncing = false
+                if pending { pending = false; syncDrive() }
+            }
+            do {
+                let local = try database.replica()
+                let (incoming, message) = try await Task.detached(priority: .utility) {
+                    try CloudDrive.exchange(local, device: device)
+                }.value
+                try CloudDrive.checkAccount()
+                if incoming != local {
+                    let changes = try database.apply(incoming)
+                    if !changes.isEmpty {
+                        entries = try database.entries()
+                        samples = try database.samples()
+                        if changes.contains("catalog"), let list = try database.catalog() { setCatalog(list) }
+                    }
+                }
+                driveStatus = message
+            } catch { driveStatus = error.localizedDescription }
+        }
+    }
 
     init() {
         do {
@@ -50,6 +86,7 @@ final class DiaryStore: ObservableObject {
         do {
             guard let database else { throw JournalFailure.write }
             try database.upsert(entry)
+            syncDrive()
             if let found = entries.firstIndex(where: { $0.id == entry.id }) {
                 entries[found] = entry
             } else { entries.append(entry) }
@@ -60,6 +97,7 @@ final class DiaryStore: ObservableObject {
         do {
             guard let database else { throw JournalFailure.write }
             try database.remove(entry.id)
+            syncDrive()
             entries.removeAll { $0.id == entry.id }
         } catch { errorMessage = error.localizedDescription }
     }
@@ -81,6 +119,7 @@ final class DiaryStore: ObservableObject {
                 }.value
                 try database.replaceCatalog(list)
                 setCatalog(list)
+                syncDrive()
                 importSummary = "\(list.count) besin kaydedildi. Günlükteki eski porsiyonlar ve değerler korundu."
             } catch { errorMessage = error.localizedDescription }
         }
@@ -91,16 +130,19 @@ extension DiaryStore {
     func saveBatch(_ items: [DiaryEntry]) throws {
         guard let database else { throw JournalFailure.write }
         try database.insertBatch(items)
+        syncDrive()
         entries.append(contentsOf: items)
     }
     func remember(_ sample: PortionSample) throws {
         guard let database else { throw JournalFailure.write }
         try database.addSample(sample)
+        syncDrive()
         samples.insert(sample, at: 0)
     }
     func forget(_ id: UUID) throws {
         guard let database else { throw JournalFailure.write }
         try database.removeSample(id)
+        syncDrive()
         samples.removeAll { $0.id == id }
     }
 }
