@@ -28,8 +28,13 @@ final class JournalDatabase {
             CREATE TABLE IF NOT EXISTS journal (id TEXT PRIMARY KEY, entry BLOB NOT NULL);
             CREATE TABLE IF NOT EXISTS catalog (id INTEGER PRIMARY KEY CHECK (id=1), payload BLOB NOT NULL);
             CREATE TABLE IF NOT EXISTS portion_examples (id TEXT PRIMARY KEY, payload BLOB NOT NULL);
+            CREATE TABLE IF NOT EXISTS versions (k TEXT PRIMARY KEY, stamp INTEGER NOT NULL, tie TEXT NOT NULL, payload BLOB);
+            CREATE INDEX IF NOT EXISTS versions_time ON versions(stamp);
+            INSERT OR IGNORE INTO versions SELECT 'j'||id,0,hex(randomblob(16)),entry FROM journal;
+            INSERT OR IGNORE INTO versions SELECT 's'||id,0,hex(randomblob(16)),payload FROM portion_examples;
+            INSERT OR IGNORE INTO versions SELECT 'catalog',0,hex(randomblob(16)),payload FROM catalog;
             """
-        guard sqlite3_exec(handle, setup, nil, nil, nil) == SQLITE_OK else {
+        guard sqlite3_exec(handle, setup + Self.changeTracking, nil, nil, nil) == SQLITE_OK else {
             throw JournalFailure.read
         }
     }
@@ -106,5 +111,91 @@ extension JournalDatabase {
         defer { sqlite3_finalize(stmt) }
         guard sqlite3_bind_text(stmt, 1, id.uuidString, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self)) == SQLITE_OK,
               sqlite3_step(stmt) == SQLITE_DONE else { throw JournalFailure.write }
+    }
+}
+
+extension JournalDatabase {
+    // The change and its sync metadata commit or roll back as a unit.
+    private static var changeTracking: String {
+        var sql = "\n"
+        for (table, prefix, column) in [("journal","j","entry"), ("portion_examples","s","payload"), ("catalog","catalog","payload")] {
+            for op in ["INSERT", "UPDATE", "DELETE"] {
+                if op == "DELETE" && table == "catalog" { continue }
+                let source = op == "DELETE" ? "OLD" : "NEW"
+                let key = table == "catalog" ? "'catalog'" : "'\(prefix)' || \(source).id"
+                let value = op == "DELETE" ? "NULL" : "NEW.\(column)"
+                sql += """
+                CREATE TRIGGER IF NOT EXISTS track_\(table)_\(op) AFTER \(op) ON \(table)
+                BEGIN
+                    INSERT INTO versions(k,stamp,tie,payload) VALUES (
+                      \(key),max(CAST((julianday('now')-2440587.5)*1000000 AS INTEGER),
+                      coalesce((SELECT max(stamp) FROM versions),0)+1),hex(randomblob(16)),\(value))
+                    ON CONFLICT(k) DO UPDATE SET stamp=excluded.stamp,tie=excluded.tie,payload=excluded.payload;
+                END;
+                """
+            }
+        }
+        return sql
+    }
+
+    func replica() throws -> Replica {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(connection, "SELECT k,stamp,tie,payload FROM versions", -1, &stmt, nil) == SQLITE_OK else { throw JournalFailure.read }
+        defer { sqlite3_finalize(stmt) }
+        var result = Replica()
+        while true {
+            switch sqlite3_step(stmt) {
+            case SQLITE_DONE: return result
+            case SQLITE_ROW:
+                guard let k = sqlite3_column_text(stmt, 0), let t = sqlite3_column_text(stmt, 2) else { throw JournalFailure.read }
+                let payload = sqlite3_column_blob(stmt, 3).map { Data(bytes: $0, count: Int(sqlite3_column_bytes(stmt, 3))) }
+                result.values[String(cString: k)] = .init(stamp: sqlite3_column_int64(stmt, 1), tie: String(cString: t), data: payload)
+            default: throw JournalFailure.read
+            }
+        }
+    }
+
+    func apply(_ incoming: Replica) throws -> Set<String> {
+        let valid = try incoming.validated()
+        let current = try replica()
+        let changes = valid.values.filter { $0.value.supersedes(current.values[$0.key]) }
+        guard !changes.isEmpty else { return [] }
+        guard sqlite3_exec(connection,"BEGIN IMMEDIATE",nil,nil,nil) == SQLITE_OK else { throw JournalFailure.write }
+        do {
+            for (k, row) in changes {
+                let key = String(k.dropFirst())
+                if let data = row.data {
+                    if k == "catalog" {
+                        try write("INSERT OR REPLACE INTO catalog(id,payload) VALUES(?1,?2)", key:"1", data:data)
+                    } else if k.first == "j" {
+                        try write("INSERT OR REPLACE INTO journal(id,entry) VALUES(?1,?2)", key:key, data:data)
+                    } else {
+                        try write("INSERT OR REPLACE INTO portion_examples(id,payload) VALUES(?1,?2)", key:key, data:data)
+                    }
+                } else if let id = UUID(uuidString: key) {
+                    if k.first == "j" { try remove(id) } else { try removeSample(id) }
+                }
+                try setVersion(k, row)
+            }
+            guard sqlite3_exec(connection,"COMMIT",nil,nil,nil) == SQLITE_OK else { throw JournalFailure.write }
+            return Set(changes.keys)
+        } catch {
+            sqlite3_exec(connection,"ROLLBACK",nil,nil,nil)
+            throw error
+        }
+    }
+
+    private func setVersion(_ key: String, _ row: Replica.Record) throws {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(connection,"INSERT OR REPLACE INTO versions(k,stamp,tie,payload) VALUES(?1,?2,?3,?4)",-1,&stmt,nil) == SQLITE_OK else { throw JournalFailure.write }
+        defer { sqlite3_finalize(stmt) }
+        let copy = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+        guard sqlite3_bind_text(stmt,1,key,-1,copy) == SQLITE_OK,
+              sqlite3_bind_int64(stmt,2,row.stamp) == SQLITE_OK,
+              sqlite3_bind_text(stmt,3,row.tie,-1,copy) == SQLITE_OK else { throw JournalFailure.write }
+        if let data = row.data {
+            guard data.withUnsafeBytes({ sqlite3_bind_blob(stmt,4,$0.baseAddress,Int32($0.count),copy) }) == SQLITE_OK else { throw JournalFailure.write }
+        }
+        guard sqlite3_step(stmt) == SQLITE_DONE else { throw JournalFailure.write }
     }
 }
