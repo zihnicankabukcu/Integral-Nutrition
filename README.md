@@ -12,4 +12,15 @@ Hesaplama, birimi gram veya mililitre olan kayıtlarda 100 birim üzerinden yap�
 
 IntegralNutrition.xcodeproj dosyasını Xcode 26 veya daha yeni sürümle açın. Şema IntegralNutrition. Yerel doğrulama için macOS üzerinde bash ci/verify.sh çalıştırın. Katalog kontrolü için python3 ci/catalog_test.py kullanılabilir.
 
-main dalına gönderilen her değişiklik veri testlerini ve imzasız iOS derlemesini çalıştırır. Dahili dağıtım, başında [TestFlight] ve bir boşluk olan commit mesajıyla veya Actions sayfasında publish seçilerek başlatılır. Yalnızca güncel main dağıtılır. testflight ortamında ASC_ISSUER_ID, ASC_KEY_ID ve ASC_PRIVATE_KEY gerekir. Özel anahtarlar ve kullanıcı günlükleri kaynak koduna dahil edilmez.
+main dalına gönderilen her değişiklik veri testlerini ve imzasız iOS derlemesini çalıştırır. Dahili dağıtım, başında [TestFlight] ve bir boşluk olan commit mesajıyla veya Actions sayfasında publish seçilerek başlatılır. Yalnızca güncel main dağıtılır.
+
+## Dahili TestFlight dağıtımı
+
+GitHub Actions içinde yalnızca bu deponun `testflight` ortamına aşağıdaki gizli değerleri ekleyin. Ortamı `main` dalıyla sınırlayın.
+
+- `IOS_DISTRIBUTION_P12` için Apple Distribution sertifikasını ve özel anahtarını içeren, parolayla korunmuş P12 dosyasının Base64 karşılığını kullanın.
+- `IOS_P12_PASSWORD` için P12 parolasını olduğu gibi girin.
+- `IOS_APPSTORE_PROFILE` için `Integral Nutrition TestFlight` adlı App Store Connect dağıtım profilinin Base64 karşılığını kullanın. Profil, aynı sertifikayı ve `com.zihnicankabukcu.integralnutrition` uygulamasını kapsamalıdır.
+- `ASC_ISSUER_ID`, `ASC_KEY_ID` ve `ASC_PRIVATE_KEY` yükleme için kullanılır. P8 anahtarı PEM veya Base64 biçiminde olabilir.
+
+Dağıtım betiği geçici bir anahtar zinciri oluşturur. Profilin süresini, ekip ve uygulama kimliğini, sertifika eşleşmesini denetler. Arşiv ve yükleme aynı sertifika ve profil ile elle imzalanır. Betik çıkışta geçici anahtar zincirini, profili ve anahtar dosyalarını kaldırır. İmzalama dosyalarını, özel anahtarları ve kullanıcı günlüklerini kaynak koduna eklemeyin.
